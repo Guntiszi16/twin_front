@@ -1,0 +1,42 @@
+.wrapper-with-start {
+  width: 100%;
+  /* max-width: 390px; */
+  margin: 10px;
+  align-self: flex-start;
+  text-align: left;
+  border-radius: 0px 20px 20px 20px !important;
+  overflow: visible !important;
+  box-sizing: border-box;
+  height: fit-content !important;
+}
+.wrapper-with-end {
+  width: 100%;
+  max-width: 390px;
+  margin: 10px;
+  align-self: flex-end;
+  text-align: left;
+  border-radius: 0px 20px 20px 20px !important;
+  overflow: visible !important;
+  box-sizing: border-box;
+  height: fit-content !important;
+}
+.cart-wrapper {
+  width: 100%;
+  /* max-width: 390px; */
+  align-self: flex-end;
+  text-align: left;
+  border-radius: 0px 20px 20px 20px !important;
+  overflow: hidden !important;
+  height: fit-content !important; 
+}
+
+#chat::-webkit-scrollbar {
+  -webkit-appearance: none;
+  
+}
+
+@media only screen and (max-width: 600px){
+  .wrapper-with-start {
+    width: fit-content; 
+  }
+}

@@ -1,0 +1,43 @@
+name: Web Unit Tests
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'web/**'
+      - 'shared/**'
+  pull_request:
+    branches:
+      - master
+    paths:
+      - 'web/**'
+      - 'shared/**'
+
+jobs:
+  unit-testing:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+
+      - name: Install dependencies
+        run: npm install
+        working-directory: web/
+
+      - name: Run unit tests
+        run: npm run test
+        working-directory: web/
+
+      - name: Upload test coverage
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: web/coverage

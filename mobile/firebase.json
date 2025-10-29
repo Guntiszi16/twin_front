@@ -1,0 +1,8 @@
+{
+    "react-native": {
+      "android_task_executor_maximum_pool_size": 10,
+      "android_task_executor_keep_alive_seconds": 3,
+      "messaging_ios_foreground_presentation_options": ["badge", "sound", "list", "banner"],
+      "messaging_android_notification_channel_id": "twin"
+    }
+  }

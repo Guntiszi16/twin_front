@@ -1,0 +1,98 @@
+name: Android CI/CD
+
+on:
+  workflow_dispatch:
+    inputs:
+      workflow:
+        type: choice
+        description: Choose between continuous integration only or a complete workflow run
+        options: 
+          - build-android-aab
+          - build-and-deploy
+      backend_domain:
+        type: choice
+        description: Backend Domain
+        options:
+          - https://dev.back.twin4ever.com
+          - https://back.twin4ever.com
+    
+jobs:
+  continuous-integration:
+    if: ${{ github.ref == 'refs/heads/master' && (inputs.workflow == 'build-android-aab' || inputs.workflow == 'build-and-deploy') }}
+    name: Continuous Integration
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout GitHub Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v2
+        with:
+          distribution: "temurin"
+          java-version: 17
+
+      - name: Generate App Version Name
+        run: echo "VERSION_NAME=$(git describe --tags | sed 's/\(.*\)-/\1./' | sed 's/\(.*\)-/\1+/')" >> $GITHUB_ENV
+
+      - name: Bump Version
+        uses: chkfung/android-version-actions@v1.1
+        with:
+          gradlePath: mobile/android/app/build.gradle
+          versionCode: ${{ github.run_number }}
+          versionName: ${{ env.VERSION_NAME }}
+
+      - name: Generate .env File
+        run: |
+          echo "${{ secrets.FRONTEND_ENV }}" | base64 -d > mobile/.env
+          echo -e "\nANDROID_API_URL=${{ github.event.inputs.backend_domain }}" >> mobile/.env
+
+      - name: Install npm dependencies
+        run: |
+          npm install --force
+        working-directory: ./mobile
+
+      - name: Build Android Release
+        run: |
+          cd android && ./gradlew bundleRelease
+        working-directory: ./mobile
+
+      - name: Sign App - AAB
+        uses: r0adkll/sign-android-release@v1
+        # ID used to access action output
+        id: sign_app
+        with:
+          releaseDirectory: ./mobile/android/app/build/outputs/bundle/release
+          signingKeyBase64: ${{ secrets.SIGNING_KEY_BASE64 }}
+          alias: ${{ secrets.ALIAS }}
+          keyStorePassword: ${{ secrets.KEY_STORE_PASSWORD }}
+          keyPassword: ${{ secrets.KEY_PASSWORD }}
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release.aab
+          path: mobile/android/app/build/outputs/bundle/release/app-release.aab
+
+  continuous-delivery:
+    if: ${{ github.ref == 'refs/heads/master' && inputs.workflow == 'build-and-deploy' }}
+    name: Continuous Delivery
+    runs-on: ubuntu-latest
+    needs: continuous-integration
+
+    steps:
+
+      - name: Download Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: app-release.aab
+          path: ./
+
+      - name: Upload to Google Play Console
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_SERVICE_PLAY_CONSOLE }}
+          packageName: com.voiceassistant1
+          releaseFiles: ./app-release.aab
+          track: alpha
+          

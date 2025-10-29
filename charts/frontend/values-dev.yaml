@@ -1,0 +1,16 @@
+application:
+  deployment:
+    replicas: 1
+  autoscaling:
+    minReplicas: 1
+    maxReplicas: 2
+  ingress:
+    tls:
+      - secretName: dev-chat-lyona-app-tls
+        hosts:
+          - dev.chat.lyona.app
+    hosts:
+      - host: dev.chat.lyona.app
+        paths:
+        - path: /
+          pathType: Prefix

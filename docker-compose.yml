@@ -1,0 +1,10 @@
+version: '3'
+services:
+  web-frontend:
+    build:
+      context: ./
+      dockerfile: ./web/FrontendDockerfile
+      tags: 
+       - "twin-webdev/twin-web-frontend:latest"
+    ports:
+      - "3000:3000"

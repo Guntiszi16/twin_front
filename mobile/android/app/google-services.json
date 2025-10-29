@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "134145055004",
+    "project_id": "twin-notifications",
+    "storage_bucket": "twin-notifications.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:134145055004:android:630872cb802d30c1a042d9",
+        "android_client_info": {
+          "package_name": "com.voiceassistant1"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA9YTB5U_mi1o6z-pllm5Np7XRIEquM04I"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

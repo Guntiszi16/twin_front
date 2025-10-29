@@ -1,0 +1,1 @@
+/shared folder contains code and assets common to all platforms.

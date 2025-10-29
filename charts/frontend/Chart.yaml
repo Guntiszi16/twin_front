@@ -1,0 +1,7 @@
+apiVersion: v2
+name: frontend
+version: v0.0.1
+dependencies:
+  - name: application
+    version: 5.2.5
+    repository: https://stakater.github.io/stakater-charts

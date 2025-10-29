@@ -1,0 +1,102 @@
+name: EKS Cluster Deployment Web CI/CD k8s
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        description: Choose deployment environment
+        options: 
+          - dev
+          - prod
+      backend_domain:
+        type: choice
+        description: Backend domain
+        options:
+          - https://dev.back.twin4ever.com
+          - https://back.twin4ever.com
+
+concurrency:
+  group: web-cicd-k8s-${{ github.event.inputs.environment }}
+  
+jobs:
+  continuous-integration:
+    name: Continuous Integration
+    runs-on: ubuntu_latest_4_core
+
+    steps:
+      - name: Check prod backend domain
+        if: ${{ inputs.environment == 'prod' && inputs.backend_domain == 'https://dev.back.twin4ever.com' }}
+        run: |
+          echo "[ERROR] Backend domain ${{ inputs.backend_domain }} is invalid for prod environment"
+          exit 1
+
+      - name: Checkout GitHub Repository
+        uses: actions/checkout@v4
+
+      - name: create env file
+        run: |
+          echo "${{ secrets.FRONTEND_ENV }}" | base64 -d > web/.env
+          echo -e "\nWEB_API_URL=${{ inputs.backend_domain }}" >> web/.env
+          cat web/.env
+  
+      - name: Build Docker Image
+        run: |
+          sudo docker build -t ${{ vars.DOCKER_IMAGE_NAME }}:latest -f web/FrontendDockerfile .
+
+      - name: Login to ECR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ vars.AWS_ECR_REGISTRY }}
+          username: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          password: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+
+      - name: Tag and Push Docker Image
+        run: |
+          docker tag ${{ vars.DOCKER_IMAGE_NAME }}:latest ${{ vars.AWS_ECR_REGISTRY }}/${{ vars.DOCKER_IMAGE_NAME }}:${{inputs.environment}}-frontend-${{ github.sha }}
+          docker push ${{ vars.AWS_ECR_REGISTRY }}/${{ vars.DOCKER_IMAGE_NAME }}:${{inputs.environment}}-frontend-${{ github.sha }}
+  
+
+
+
+  continuous-deployment:
+    name: Continuous Deployment
+    runs-on: ubuntu-latest
+    needs: continuous-integration
+
+    steps:
+      - name: Checkout GitHub Repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@e3dd6a429d7300a6a4c196c26e071d42e0343502
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: "us-east-1"
+
+      - name: Setup Helm
+        uses: Azure/setup-helm@v3.5
+        with:
+          version: 'v3.16.1'
+  
+      - name: Setup Kubectl
+        uses: azure/setup-kubectl@v4.0.0
+          
+  
+      - name: Get EKS Kubeconfig
+        run: |
+          aws eks --region us-east-1 update-kubeconfig --name twin-app-cluster
+          aws sts get-caller-identity
+
+      - name: Initialize Helm
+        run: |
+          helm repo add stakater https://stakater.github.io/stakater-charts
+          helm repo update
+
+      - name: Deploy Helm chart
+        run: |
+          helm dependency update
+          helm upgrade ${{ env.SERVICE_NAME }} . -f values.yaml -f values-${{ inputs.environment}}.yaml --set application.deployment.image.tag=${{inputs.environment}}-${{ env.SERVICE_NAME }}-${{ github.sha }} -n ${{ inputs.environment}} --install --force
+        working-directory: ./charts/${{ env.SERVICE_NAME }}
+        env: 
+          SERVICE_NAME: frontend

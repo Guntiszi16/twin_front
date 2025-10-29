@@ -1,0 +1,31 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`ChatBubble Component renders correctly with default props 1`] = `
+<View
+  style={
+    {
+      "padding": 10,
+    }
+  }
+>
+  <View
+    style={
+      {
+        "margin": 5,
+      }
+    }
+  >
+    <View
+      style={
+        {
+          "padding": 5,
+        }
+      }
+    >
+      <Text>
+        Test Message
+      </Text>
+    </View>
+  </View>
+</View>
+`;

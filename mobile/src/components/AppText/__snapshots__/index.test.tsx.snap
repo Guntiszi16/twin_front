@@ -1,0 +1,15 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`AppText renders correctly 1`] = `
+<Text
+  style={
+    {
+      "color": "#000000",
+      "fontSize": 20,
+      "fontWeight": "bold",
+    }
+  }
+>
+  Styled Text
+</Text>
+`;

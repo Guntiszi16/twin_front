@@ -1,0 +1,179 @@
+name: Android APK CI/CD
+
+on:
+  workflow_dispatch:
+    inputs:
+      workflow:
+        type: choice
+        description: Choose between continuous integration only or a complete workflow run
+        options:
+        - build-android-apk
+        - build-and-deploy
+      backend_domain:
+        type: choice
+        description: Backend Domain
+        options:
+          - https://dev.back.twin4ever.com
+          - https://back.twin4ever.com
+
+jobs:
+  continuous-integration:
+    if: ${{ inputs.workflow == 'build-android-apk' || inputs.workflow == 'build-and-deploy' }}
+    name: Continuous Integration
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout GitHub Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v2
+        with:
+          distribution: "temurin"
+          java-version: 17
+
+      - name: Generate App Version Name
+        run: echo "VERSION_NAME=$(git describe --tags | sed 's/\(.*\)-/\1./' | sed 's/\(.*\)-/\1+/')" >> $GITHUB_ENV
+
+      - name: Bump Version
+        uses: chkfung/android-version-actions@v1.1
+        with:
+          gradlePath: mobile/android/app/build.gradle
+          versionCode: ${{ github.run_number }}
+          versionName: ${{ env.VERSION_NAME }}
+
+      - name: Setup build tool version variable
+        shell: bash
+        run: |
+          BUILD_TOOL_VERSION=$(ls /usr/local/lib/android/sdk/build-tools/ | tail -n 1)
+          echo "BUILD_TOOL_VERSION=$BUILD_TOOL_VERSION" >> $GITHUB_ENV
+          echo Last build tool version is: $BUILD_TOOL_VERSION
+
+      - name: Generate .env File
+        run: |
+          echo "${{ secrets.FRONTEND_ENV }}" | base64 -d > mobile/.env
+          echo -e "\nANDROID_API_URL=${{ github.event.inputs.backend_domain }}" >> mobile/.env
+
+      - name: Install npm dependencies
+        run: |
+          npm install --force
+        working-directory: ./mobile
+
+      - name: Build Android Release
+        run: |
+          cd android && ./gradlew assembleRelease --parallel
+        working-directory: ./mobile
+
+      - name: Sign App - APK
+        uses: r0adkll/sign-android-release@v1
+        # ID used to access action output
+        id: sign_app
+        with:
+          releaseDirectory: ./mobile/android/app/build/outputs/apk/release
+          signingKeyBase64: ${{ secrets.SIGNING_KEY_BASE64 }}
+          alias: ${{ secrets.ALIAS }}
+          keyStorePassword: ${{ secrets.KEY_STORE_PASSWORD }}
+          keyPassword: ${{ secrets.KEY_PASSWORD }}
+        env:
+          BUILD_TOOLS_VERSION: ${{ env.BUILD_TOOL_VERSION }}
+
+      - name: Print artifact files
+        run: |
+            echo "Artifact files:"
+            ls -l ./mobile/android/app/build/outputs/apk/release
+
+      - name: Upload Artifact to Github
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release.apk
+          path: mobile/android/app/build/outputs/apk/release/app-release-unsigned-signed.apk
+
+  continuous-delivery:
+    if: ${{ inputs.workflow == 'build-and-deploy' }}
+    name: Continuous Delivery
+    runs-on: ubuntu-latest
+    needs: continuous-integration
+
+    steps:
+      - name: Download Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: app-release.apk
+          path: ./
+
+      - name: Print artifact files
+        run: |
+          echo "Artifact files:"
+          ls -l ./
+
+      - name: Upload Artifact to Dropbox
+        shell: bash
+        # Reference Dropbox Oauth2 Flow : https://dropbox.tech/developers/using-oauth-2-0-with-offline-access
+        # Reference Dropbox API : https://www.dropbox.com/developers/documentation/http/documentation#files-upload
+        run: |
+          access_token=$(curl https://api.dropbox.com/oauth2/token \
+          -d refresh_token=${{ secrets.DROPBOX_REFRESH_TOKEN }} \
+          -d grant_type=refresh_token \
+          -d client_id=${{ secrets.DROPBOX_APP_KEY }} \
+          -d client_secret=${{ secrets.DROPBOX_APP_SECRET }} | jq -r .access_token)
+
+          file_path="./app-release-unsigned-signed.apk"
+          file_size=$(stat -c%s "$file_path")
+          
+          if [ "$file_size" -gt 157286400 ]; then  # Greater than 150 MB
+
+            sessionId=$(curl -X POST https://content.dropboxapi.com/2/files/upload_session/start \
+            --header "Authorization: Bearer $access_token" \
+            --header "Dropbox-API-Arg: {\"close\": false}" \
+            --header "Content-Type: application/octet-stream" | jq -r '.session_id')
+
+            totalFileSize=$(wc -c ${file_path} | cut -d' ' -f1)
+            chunkSize=150000000
+            chunkDir="chunks"
+          
+            if [ ! -d "${chunkDir}" ]; then
+              mkdir ${chunkDir}
+            fi
+          
+            split -db ${chunkSize} ${file_path} ./${chunkDir}/
+            cd ${chunkDir}
+          
+            offset=0
+            for file in `ls -tU *`
+            do
+              curl -X POST https://content.dropboxapi.com/2/files/upload_session/append_v2 \
+                --header "Authorization: Bearer $access_token" \
+                --header "Dropbox-API-Arg: {\"cursor\": {\"session_id\": \"${sessionId}\",\"offset\": ${offset}},\"close\": false}" \
+                --header "Content-Type: application/octet-stream" \
+                --data-binary @$file
+          
+              offset=$((offset+chunkSize))
+            done
+          
+            final_response=$(curl -X POST https://content.dropboxapi.com/2/files/upload_session/finish \
+              --header "Authorization: Bearer $access_token" \
+              --header "Dropbox-API-Arg: {\"cursor\": {\"session_id\": \"${sessionId}\",\"offset\": ${totalFileSize}},\"commit\": {\"path\": \"/android_builds/app-release.apk\",\"mode\": \"add\",\"autorename\": true,\"mute\": false,\"strict_conflict\": false}}" \
+              --header "Content-Type: application/octet-stream")
+          
+            rm -rf ${chunkDir}
+
+            name=$(echo "$final_response" | jq -r '.name')
+            echo "Uploaded APK name: $name"
+
+          else
+            response_code=$(curl -s -w "%{http_code}" -o response.json -X POST https://content.dropboxapi.com/2/files/upload \
+            --header "Authorization: Bearer $access_token" \
+            --header "Dropbox-API-Arg: {\"autorename\":true,\"mode\":\"add\",\"mute\":false,\"path\":\"/android_builds/app-release.apk\",\"strict_conflict\":true}" \
+            --header "Content-Type: application/octet-stream" \
+            --data-binary @./app-release-unsigned-signed.apk)
+
+            if [ "$response_code" -ne 200 ]; then
+              echo "Failed to upload APK to Dropbox. HTTP code: $response_code"
+              echo "Response: $(cat response.json)"
+              exit 1
+            fi
+
+            name=$(cat response.json | jq -r '.name')
+            echo "Uploaded APK name: $name"
+
+          fi

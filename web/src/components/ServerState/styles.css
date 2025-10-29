@@ -1,0 +1,9 @@
+.disconnect {
+  box-shadow: none !important;
+  font-size: medium;
+  background-color: transparent !important;
+  padding: 2px 4px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+}

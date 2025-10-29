@@ -1,0 +1,72 @@
+application:
+  applicationName: frontend
+  deployment:
+    enabled: true
+    replicas: 1
+    image:
+      repository: 828053567766.dkr.ecr.us-east-1.amazonaws.com/twin-webdev/twin-web-frontend
+      tag: c8136fd74ac2cb841041e97c1a38bab3fb0932ce
+      pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 200m
+        memory: 500Mi
+      limits:
+        cpu: 500m
+        memory: 1024Mi
+    startupProbe:
+      enabled: true
+      timeoutSeconds: 5
+      httpGet:
+        path: /
+        port: 3000
+    readinessProbe:
+      enabled: true
+      timeoutSeconds: 5
+      httpGet:
+        path: /
+        port: 3000
+    livenessProbe:
+      enabled: true
+      timeoutSeconds: 5
+      httpGet:
+        path: /
+        port: 3000
+    ports:
+      - containerPort: 3000
+        name: http
+        protocol: TCP
+    containerSecurityContext:
+      readOnlyRootFilesystem: false
+      runAsNonRoot: false
+    terminationGracePeriodSeconds: 15
+
+  autoscaling:
+    enabled: true
+    metrics:
+      - type: Resource
+        resource:
+          name: cpu
+          target:
+            type: Utilization
+            averageUtilization: 80
+      - type: Resource
+        resource:
+          name: memory
+          target:
+            type: Utilization
+            averageUtilization: 80
+
+  service:
+    ports:
+      - port: 3000
+        name: http
+        protocol: TCP
+        targetPort: 3000
+
+  ingress:
+    enabled: true
+    ingressClassName: nginx
+    annotations: 
+      cert-manager.io/cluster-issuer: letsencrypt-prod
+      nginx.ingress.kubernetes.io/ssl-redirect: "true"

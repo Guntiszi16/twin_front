@@ -1,0 +1,49 @@
+#text-chat::placeholder{
+    color: gray !important;
+    opacity: 1,
+} 
+
+/* Make the collapse background and panel headers transparent */
+.transparent-collapse {
+    background-color: transparent !important;
+  }
+  
+  .transparent-collapse .ant-collapse-item {
+    background-color: transparent !important;
+    border: none !important;
+  }
+  
+  .transparent-collapse .ant-collapse-header {
+    background-color: transparent !important;
+    color: inherit; /* optional - keeps text color inherited */
+  }
+  
+  .transparent-collapse .ant-collapse-content {
+    background-color: transparent !important;
+  }
+  
+  .transparent-collapse .ant-collapse-content-box {
+    background-color: transparent !important;
+  }
+  .round-toggle-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background-color: #e6f7ff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.3s;
+    cursor: pointer;
+    margin-right: 50px;
+  }
+  
+  /* Optional: Add hover effect */
+  .round-toggle-btn:hover {
+    background-color: #bae7ff;
+  }
+  .custom-icon {
+    font-size: 18px; /* Make icon larger */
+    font-weight: bold;
+    color: #000; /* Primary blue color */
+  }

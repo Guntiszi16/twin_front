@@ -1,0 +1,124 @@
+name: Web CI/CD
+run-name: >
+  Web ${{ 
+    inputs.workflow == 'build-docker-image' && 'CI' ||
+    inputs.workflow == 'deploy-docker-image' && 'CD' ||
+    inputs.workflow == 'build-and-deploy' && 'CICD' 
+     
+  }} | ${{ inputs.environment }} | ${{ inputs.region }} | @${{ github.actor }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      workflow:
+        type: choice
+        description: Choose between build, deploy, or build and deploy
+        options: 
+        - build-docker-image
+        - deploy-docker-image
+        - build-and-deploy
+      environment:
+        type: choice
+        description: Choose deployment environment
+        options: 
+        - test-account
+        - production-account
+      region:
+        description: Enter the region 
+        required: true
+        default: us-east-1
+      backend_domain:
+        type: choice
+        description: Backend Domain
+        options:
+          - https://back.twin4ever.com
+
+jobs:
+  continuous-integration:
+    if: ${{ inputs.workflow == 'build-docker-image' || inputs.workflow == 'build-and-deploy' }}
+    name: Continuous Integration
+    runs-on: ubuntu_latest_4_core
+
+    steps:
+      - name: Checkout GitHub Repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker Image
+        run: |
+          echo "${{ secrets.FRONTEND_ENV }}" | base64 -d > web/.env
+          echo -e "\nWEB_API_URL=${{ github.event.inputs.backend_domain }}" >> web/.env
+          cat web/.env
+          sudo docker compose -f docker-compose.yml build
+
+      - name: Login to ECR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ inputs.environment == 'test-account' && vars.TEST_AWS_ECR_REGISTRY || vars.AWS_ECR_REGISTRY }}
+          username: ${{ inputs.environment == 'test-account' && secrets.TEST_AWS_ACCESS_KEY_ID || secrets.AWS_ACCESS_KEY_ID }}
+          password: ${{ inputs.environment == 'test-account' && secrets.TEST_AWS_SECRET_ACCESS_KEY || secrets.AWS_SECRET_ACCESS_KEY }}
+
+      - name: Tag and Push Docker Image
+        run: |
+          docker tag ${{ vars.DOCKER_IMAGE_NAME }}:latest ${{ inputs.environment == 'test-account' && vars.TEST_AWS_ECR_REGISTRY || vars.AWS_ECR_REGISTRY }}/${{ vars.DOCKER_IMAGE_NAME }}:latest
+          docker push ${{ inputs.environment == 'test-account' && vars.TEST_AWS_ECR_REGISTRY || vars.AWS_ECR_REGISTRY }}/${{ vars.DOCKER_IMAGE_NAME }}:latest
+
+  continuous-delivery-ssh:
+    if: ${{ github.ref == 'refs/heads/master' && (inputs.workflow == 'deploy-docker-image' || inputs.workflow == 'build-and-deploy') }}
+    name: Continuous Delivery SSH
+    runs-on: ubuntu-latest
+    needs: continuous-integration
+
+    steps:
+      - name: SSH into EC2 instance and deploy
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          AWS_ACCESS_KEY_ID: ${{ inputs.environment == 'test-account' && secrets.TEST_AWS_ACCESS_KEY_ID || secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ inputs.environment == 'test-account' && secrets.TEST_AWS_SECRET_ACCESS_KEY || secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ inputs.region }}
+          AWS_ECR_REGISTRY: ${{ inputs.environment == 'test-account' && vars.TEST_AWS_ECR_REGISTRY || vars.AWS_ECR_REGISTRY }}
+          DOCKER_IMAGE_NAME: ${{ vars.DOCKER_IMAGE_NAME }}
+        with:
+          host: ${{ inputs.environment == 'test-account' && secrets.TEST_EC2_HOST || secrets.EC2_HOST }}
+          username: ${{ inputs.environment == 'test-account' && secrets.TEST_EC2_USER || secrets.EC2_USER }}
+          key: ${{ inputs.environment == 'test-account' && secrets.TEST_EC2_SSH_PRIVATE_KEY || secrets.EC2_SSH_PRIVATE_KEY }}
+          envs: AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_ECR_REGISTRY,AWS_REGION,DOCKER_IMAGE_NAME
+          script: |
+            echo "Docker version: $(docker --version)"
+            aws configure set aws_access_key_id $AWS_ACCESS_KEY_ID
+            aws configure set aws_secret_access_key $AWS_SECRET_ACCESS_KEY
+            aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $AWS_ECR_REGISTRY
+            docker pull $AWS_ECR_REGISTRY/$DOCKER_IMAGE_NAME:latest
+            docker stop twin-web-frontend-container
+            docker rm twin-web-frontend-container
+            docker run -d --restart always -p 3000:3000 --name twin-web-frontend-container $AWS_ECR_REGISTRY/$DOCKER_IMAGE_NAME:latest
+            docker image prune -a -f
+
+  continuous-delivery-ssh-only:
+    if: ${{ github.ref == 'refs/heads/master' && inputs.workflow == 'deploy-docker-image' }}
+    name: Continuous Delivery SSH
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: SSH into EC2 instance and deploy
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          AWS_ACCESS_KEY_ID: ${{ inputs.environment == 'test-account' && secrets.TEST_AWS_ACCESS_KEY_ID || secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ inputs.environment == 'test-account' && secrets.TEST_AWS_SECRET_ACCESS_KEY || secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ inputs.region }}
+          AWS_ECR_REGISTRY: ${{ inputs.environment == 'test-account' && vars.TEST_AWS_ECR_REGISTRY || vars.AWS_ECR_REGISTRY }}
+          DOCKER_IMAGE_NAME: ${{ vars.DOCKER_IMAGE_NAME }}
+        with:
+          host: ${{ inputs.environment == 'test-account' && secrets.TEST_EC2_HOST || secrets.EC2_HOST }}
+          username: ${{ inputs.environment == 'test-account' && secrets.TEST_EC2_USER || secrets.EC2_USER }}
+          key: ${{ inputs.environment == 'test-account' && secrets.TEST_EC2_SSH_PRIVATE_KEY || secrets.EC2_SSH_PRIVATE_KEY }}
+          envs: AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_ECR_REGISTRY,AWS_REGION,DOCKER_IMAGE_NAME
+          script: |
+            echo "Docker version: $(docker --version)"
+            aws configure set aws_access_key_id $AWS_ACCESS_KEY_ID
+            aws configure set aws_secret_access_key $AWS_SECRET_ACCESS_KEY
+            aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $AWS_ECR_REGISTRY
+            docker pull $AWS_ECR_REGISTRY/$DOCKER_IMAGE_NAME:latest
+            docker stop twin-web-frontend-container
+            docker rm twin-web-frontend-container
+            docker run -d --restart always -p 3000:3000 --name twin-web-frontend-container $AWS_ECR_REGISTRY/$DOCKER_IMAGE_NAME:latest
+            docker image prune -a -f
